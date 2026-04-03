@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PULSED — Survey</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=JetBrains+Mono:wght@300;400;500&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0a0a0f; font-family: 'Space Mono', monospace; overflow-x: hidden; }
+    @keyframes breathe { 0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.3; } 50% { transform: translate(-50%, -50%) scale(1.1); opacity: 0.5; } }
+    @keyframes fadeUp { 0% { transform: translateY(15px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // ============================================================
+    // GOOGLE SHEETS SETUP — FOLLOW THESE STEPS:
+    //
+    // 1. Create a new Google Sheet
+    // 2. Name the columns in Row 1:
+    //    timestamp | frequency | discovery | frustration | decision_time | change_plans | passive_test | beacon_test | which_model | friend_feature | location_comfort | email
+    //
+    // 3. Go to Extensions > Apps Script
+    // 4. Delete everything and paste this code:
+    //
+    //    function doPost(e) {
+    //      var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    //      var data = JSON.parse(e.postData.contents);
+    //      sheet.appendRow([
+    //        new Date().toISOString(),
+    //        data.frequency || "",
+    //        data.discovery || "",
+    //        data.frustration || "",
+    //        data.decision_time || "",
+    //        data.change_plans || "",
+    //        data.passive_test || "",
+    //        data.beacon_test || "",
+    //        data.which_model || "",
+    //        data.friend_feature || "",
+    //        data.location_comfort || "",
+    //        data.email || ""
+    //      ]);
+    //      return ContentService.createTextOutput(
+    //        JSON.stringify({ status: "success" })
+    //      ).setMimeType(ContentService.MimeType.JSON);
+    //    }
+    //
+    // 5. Click Deploy > New deployment
+    // 6. Select "Web app"
+    // 7. Set "Execute as" to "Me"
+    // 8. Set "Who has access" to "Anyone"
+    // 9. Click Deploy and copy the URL
+    // 10. Paste the URL below between the quotes:
+    // ============================================================
+
+    const GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbwz6610de1F0lkG5qr3wWoGfyYpITU6p7226h-6jpeIqHvP35O-3w6GTLDqTBktZcVA/exec";
+
+    const NEON = { primary: "#ff8c00", secondary: "#ffb830", accent: "#ffd060", warm: "#ff6b20", green: "#ffcc00" };
+
+    const QUESTIONS = [
+      { id: "frequency", question: "How often do you go out on a weekend night?", subtitle: "Be honest — no judgment", type: "single", options: ["Every weekend", "2–3 times a month", "A few times a semester", "Rarely"] },
+      { id: "discovery", question: "Last time you went out, how did you decide where to go?", subtitle: "Think about the most recent time specifically", type: "single", options: ["Friend told me / group chat", "Instagram stories", "We just went to our usual spot", "Walked around until something looked good", "A promoter or flyer"] },
+      { id: "frustration", question: "Have you ever gone somewhere and it was dead?", subtitle: "", type: "single", options: ["Yes, more than once — it's annoying", "Once or twice", "Not really"] },
+      { id: "decision_time", question: "When do you usually decide where you're going?", subtitle: "", type: "single", options: ["Earlier in the day / week", "While getting ready", "Already out, figuring it out on the fly", "We just end up somewhere"] },
+      { id: "change_plans", question: "Would you change your plans if you knew somewhere else was more alive right now?", subtitle: "", type: "single", options: ["Absolutely — happens all the time", "Maybe, depends how far", "Probably not, I stick to the plan"] },
+      { id: "passive_test", question: "Imagine an app that shows you a live map of which clubs and bars are busy right now — based on how many people are actually there. Would you check it before going out?", subtitle: "", type: "single", options: ["I'd check it every time I go out", "I'd check it sometimes", "Probably not"] },
+      { id: "beacon_test", question: "Now imagine a DJ or venue could send a live signal — like a beacon — that says 'something is happening here right now.' But to see it, you'd have to turn on your own location. Would you do that?", subtitle: "", type: "single", options: ["Yes — that sounds exciting", "Maybe, depends who's pulsing", "No — I don't want to share my location"] },
+      { id: "which_model", question: "Which sounds more useful to you?", subtitle: "", type: "single", options: ["Seeing where people already are (the live map)", "Getting a signal from a DJ or venue that something's happening (the beacon)", "Both equally"] },
+      { id: "friend_feature", question: "If you could see which of your close friends are out right now (only when you're both sharing), would you use that?", subtitle: "Mutual opt-in only — they'd have to add you back", type: "single", options: ["Yes, that's the main thing I'd want", "That's cool but not the main draw", "No, I don't want people knowing where I am"] },
+      { id: "location_comfort", question: "How do you feel about an app anonymously noting when you're at a club — no one sees your name, it just adds to a crowd count?", subtitle: "", type: "single", options: ["Totally fine with that", "Fine if I can turn it off easily", "Not comfortable with that"] },
+      { id: "email", question: "Want early access when we launch?", subtitle: "Drop your email — we'll only message you once", type: "email", options: [] },
+    ];
+
+    function PulseSurvey() {
+      const [current, setCurrent] = useState(-1);
+      const [answers, setAnswers] = useState({});
+      const [email, setEmail] = useState("");
+      const [done, setDone] = useState(false);
+      const [selectedOption, setSelectedOption] = useState(null);
+
+      const progress = current >= 0 ? ((current + 1) / QUESTIONS.length) * 100 : 0;
+
+      const submitToSheets = (finalAnswers) => {
+        if (GOOGLE_SHEETS_URL && GOOGLE_SHEETS_URL !== "YOUR_GOOGLE_APPS_SCRIPT_URL_HERE") {
+          fetch(GOOGLE_SHEETS_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(finalAnswers),
+          }).catch((err) => console.log("Submit error:", err));
+        } else {
+          console.log("Survey response (no backend configured):", finalAnswers);
+        }
+      };
+
+      const selectAnswer = (questionId, answer) => {
+        setSelectedOption(answer);
+        const updated = { ...answers, [questionId]: answer };
+        setAnswers(updated);
+        setTimeout(() => {
+          setSelectedOption(null);
+          if (current < QUESTIONS.length - 1) {
+            setCurrent((c) => c + 1);
+          } else {
+            submitToSheets(updated);
+            setDone(true);
+          }
+        }, 400);
+      };
+
+      const submitEmail = () => {
+        const updated = { ...answers, email: email.trim() || "" };
+        setAnswers(updated);
+        submitToSheets(updated);
+        setDone(true);
+      };
+
+      const skipEmail = () => {
+        submitToSheets(answers);
+        setDone(true);
+      };
+
+      // Intro
+      if (current === -1) {
+        return (
+          <div style={S.container}>
+            <div style={S.introContent}>
+              <div style={S.pulseOrb} />
+              <div style={S.logoRow}>
+                <div style={S.logoDot} />
+                <span style={S.logoText}>PULSED</span>
+              </div>
+              <div style={S.introTitle}>
+                we're building the future<br />of music culture
+              </div>
+              <div style={S.introSub}>
+                11 quick questions. takes 60 seconds.<br />
+                your answers actually shape what we build.
+              </div>
+              <button
+                onClick={() => setCurrent(0)}
+                style={S.startButton}
+                onMouseEnter={(e) => { e.target.style.background = NEON.primary; e.target.style.color = "#0a0a0f"; }}
+                onMouseLeave={(e) => { e.target.style.background = "transparent"; e.target.style.color = NEON.primary; }}
+                onTouchStart={(e) => { e.target.style.background = NEON.primary; e.target.style.color = "#0a0a0f"; }}
+                onTouchEnd={(e) => { setTimeout(() => { e.target.style.background = "transparent"; e.target.style.color = NEON.primary; }, 200); }}
+              >
+                START
+              </button>
+              <div style={S.introPowered}>pulsed.live</div>
+            </div>
+          </div>
+        );
+      }
+
+      // Done
+      if (done) {
+        return (
+          <div style={S.container}>
+            <div style={S.introContent}>
+              <div style={{ ...S.pulseOrb, background: `radial-gradient(circle, ${NEON.green}18 0%, transparent 70%)` }} />
+              <div style={S.doneCheck}>✓</div>
+              <div style={S.doneTitle}>you're locked in</div>
+              <div style={S.doneSub}>
+                thanks for helping us build this.<br />
+                something's coming to Atlanta music culture.
+              </div>
+              <a href="https://instagram.com/pulsed.live" target="_blank" rel="noopener" style={S.doneHandle}>@pulsed.live</a>
+              <div style={S.doneFollowHint}>follow for updates</div>
+            </div>
+          </div>
+        );
+      }
+
+      const q = QUESTIONS[current];
+
+      // Email
+      if (q.type === "email") {
+        return (
+          <div style={S.container}>
+            <div style={S.progressBar}><div style={{ ...S.progressFill, width: `${progress}%` }} /></div>
+            <div style={S.questionCount}>{current + 1} / {QUESTIONS.length}</div>
+            <div style={S.questionContent}>
+              <div style={S.questionText}>{q.question}</div>
+              <div style={S.questionSub}>{q.subtitle}</div>
+              <div style={S.emailRow}>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="your@email.com"
+                  style={S.emailInput}
+                  onKeyDown={(e) => { if (e.key === "Enter" && email.trim()) submitEmail(); }}
+                  autoFocus
+                />
+                <button onClick={submitEmail} style={{ ...S.emailSubmit, opacity: email.trim() ? 1 : 0.3, cursor: email.trim() ? "pointer" : "default" }}>→</button>
+              </div>
+              <button onClick={skipEmail} style={S.skipButton}>skip</button>
+            </div>
+            {current > 0 && <button onClick={() => setCurrent((c) => c - 1)} style={S.backButton}>← back</button>}
+          </div>
+        );
+      }
+
+      // Question
+      return (
+        <div style={S.container}>
+          <div style={S.progressBar}><div style={{ ...S.progressFill, width: `${progress}%` }} /></div>
+          <div style={S.questionCount}>{current + 1} / {QUESTIONS.length}</div>
+          <div style={S.questionContent}>
+            <div style={S.questionText}>{q.question}</div>
+            {q.subtitle && <div style={S.questionSub}>{q.subtitle}</div>}
+            <div style={S.optionsContainer}>
+              {q.options.map((opt, i) => {
+                const isSelected = selectedOption === opt;
+                return (
+                  <button
+                    key={i}
+                    onClick={() => selectAnswer(q.id, opt)}
+                    style={{
+                      ...S.optionButton,
+                      background: isSelected ? NEON.primary + "18" : "transparent",
+                      borderColor: isSelected ? NEON.primary : "#ffffff15",
+                      color: isSelected ? NEON.primary : "#ffffffbb",
+                      transform: isSelected ? "scale(0.98)" : "scale(1)",
+                    }}
+                  >
+                    <span style={{ ...S.optionIndex, color: isSelected ? NEON.primary : "#ffffff33" }}>
+                      {String.fromCharCode(65 + i)}
+                    </span>
+                    {opt}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {current > 0 && <button onClick={() => setCurrent((c) => c - 1)} style={S.backButton}>← back</button>}
+        </div>
+      );
+    }
+
+    const S = {
+      container: { width: "100%", minHeight: "100vh", background: "#0a0a0f", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", padding: "20px" },
+      introContent: { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", position: "relative", zIndex: 2, animation: "fadeUp 0.6s ease" },
+      pulseOrb: { position: "absolute", width: 300, height: 300, borderRadius: "50%", background: `radial-gradient(circle, ${NEON.primary}15 0%, transparent 70%)`, top: "50%", left: "50%", transform: "translate(-50%, -50%)", animation: "breathe 4s ease-in-out infinite", zIndex: -1 },
+      logoRow: { display: "flex", alignItems: "center", gap: "8px", marginBottom: "40px" },
+      logoDot: { width: 6, height: 6, borderRadius: "50%", background: NEON.primary, boxShadow: `0 0 10px ${NEON.primary}` },
+      logoText: { fontFamily: "'Bebas Neue', sans-serif", fontSize: 18, color: "#ffffff55", letterSpacing: "0.2em" },
+      introTitle: { fontFamily: "'Space Mono', monospace", fontSize: 22, color: "#ffffffdd", lineHeight: 1.5, marginBottom: "16px" },
+      introSub: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: "#ffffff44", lineHeight: 1.7, marginBottom: "40px" },
+      startButton: { fontFamily: "'Bebas Neue', sans-serif", fontSize: 20, letterSpacing: "0.2em", color: NEON.primary, background: "transparent", border: `1.5px solid ${NEON.primary}`, borderRadius: 50, padding: "14px 48px", cursor: "pointer", transition: "all 0.25s ease", WebkitTapHighlightColor: "transparent" },
+      introPowered: { fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "#ffffff1a", marginTop: "40px", letterSpacing: "0.1em" },
+      progressBar: { position: "fixed", top: 0, left: 0, right: 0, height: 2, background: "#ffffff08", zIndex: 100 },
+      progressFill: { height: "100%", background: `linear-gradient(to right, ${NEON.primary}, ${NEON.accent})`, transition: "width 0.4s ease", borderRadius: 1 },
+      questionCount: { position: "fixed", top: 16, right: 20, fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "#ffffff22", letterSpacing: "0.08em" },
+      questionContent: { maxWidth: 480, width: "100%", animation: "fadeUp 0.4s ease" },
+      questionText: { fontFamily: "'Space Mono', monospace", fontSize: 18, color: "#ffffffdd", lineHeight: 1.5, marginBottom: "8px" },
+      questionSub: { fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: "#ffffff33", marginBottom: "28px", lineHeight: 1.5 },
+      optionsContainer: { display: "flex", flexDirection: "column", gap: "10px" },
+      optionButton: { display: "flex", alignItems: "center", gap: "14px", width: "100%", padding: "14px 18px", background: "transparent", border: "1px solid #ffffff15", borderRadius: 10, cursor: "pointer", fontFamily: "'Space Mono', monospace", fontSize: 13, color: "#ffffffbb", textAlign: "left", transition: "all 0.2s ease", lineHeight: 1.4, WebkitTapHighlightColor: "transparent" },
+      optionIndex: { fontFamily: "'Bebas Neue', sans-serif", fontSize: 16, color: "#ffffff33", width: 18, flexShrink: 0 },
+      emailRow: { display: "flex", gap: "10px", marginTop: "8px" },
+      emailInput: { flex: 1, padding: "14px 18px", background: "#ffffff06", border: "1px solid #ffffff15", borderRadius: 10, color: "#ffffffcc", fontFamily: "'Space Mono', monospace", fontSize: 14, outline: "none" },
+      emailSubmit: { width: 50, background: NEON.primary, border: "none", borderRadius: 10, color: "#0a0a0f", fontSize: 20, cursor: "pointer", fontFamily: "'Space Mono', monospace", fontWeight: "bold", transition: "opacity 0.2s" },
+      skipButton: { background: "none", border: "none", color: "#ffffff22", fontFamily: "'JetBrains Mono', monospace", fontSize: 11, cursor: "pointer", marginTop: "16px", letterSpacing: "0.08em", padding: "8px 0" },
+      backButton: { position: "fixed", bottom: 24, left: 24, background: "none", border: "none", color: "#ffffff22", fontFamily: "'JetBrains Mono', monospace", fontSize: 11, cursor: "pointer", letterSpacing: "0.06em" },
+      doneCheck: { fontFamily: "'Bebas Neue', sans-serif", fontSize: 48, color: NEON.green, marginBottom: "16px" },
+      doneTitle: { fontFamily: "'Space Mono', monospace", fontSize: 22, color: "#ffffffdd", marginBottom: "12px" },
+      doneSub: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: "#ffffff44", lineHeight: 1.7, marginBottom: "30px" },
+      doneHandle: { fontFamily: "'Bebas Neue', sans-serif", fontSize: 22, color: NEON.primary, letterSpacing: "0.12em", marginBottom: "6px", textDecoration: "none" },
+      doneFollowHint: { fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "#ffffff33", letterSpacing: "0.1em" },
+    };
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<PulseSurvey />);
+  </script>
+</body>
+</html>
